@@ -1,0 +1,19 @@
+<!DOCTYPE html >
+<html >
+   <body style = "margin:0;background:#000;display:flex;justify-content:center;align-items:center;height:100vh;" >
+       <img id = "view" / >
+        <script >
+         const img = document.getElementById("view")
+          const ws = new WebSocket("ws://192.168.20.201:8765")
+
+           ws.binaryType = "arraybuffer"
+
+            ws.onmessage = (event) => {
+                const blob = new Blob([event.data], {type: "image/jpeg"})
+                const url = URL.createObjectURL(blob)
+                img.src = url
+                img.onload = () => URL.revokeObjectURL(url)
+            };
+        </script>
+    </body>
+</html>

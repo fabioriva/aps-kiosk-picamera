@@ -93,5 +93,6 @@ try:
     address = ('', 8000)
     server = StreamingServer(address, StreamingHandler)
     server.serve_forever()
+    print("Streaming on http://<raspberrypi-ip>:8000/stream.mjpg")
 finally:
     picam2.stop_recording()
