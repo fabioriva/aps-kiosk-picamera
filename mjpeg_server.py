@@ -8,13 +8,16 @@ import argparse
 import io
 import logging
 import socketserver
+import time
 from http import server
-from threading import Condition
+from threading import Condition, Event, Thread
 
 from libcamera import controls
 from picamera2 import Picamera2
 from picamera2.encoders import JpegEncoder
 from picamera2.outputs import FileOutput
+
+from motion_detect import FRAME_SIZE, SAMPLE_INTERVAL, MotionDetector
 
 PAGE = """\
 <html>
@@ -54,6 +57,7 @@ class StreamingHandler(server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(content)
         elif self.path == '/stream.mjpg':
+            output = self.server.output
             self.send_response(200)
             self.send_header('Age', 0)
             self.send_header('Cache-Control', 'no-cache, private')
@@ -86,21 +90,62 @@ class StreamingServer(socketserver.ThreadingMixIn, server.HTTPServer):
     daemon_threads = True
 
 
-parser = argparse.ArgumentParser(description="Serve the Pi Camera as an MJPEG stream.")
-parser.add_argument("--host", default="127.0.0.1", help="Local IPv4 address to bind (default: %(default)s)")
-args = parser.parse_args()
+    def __init__(self, address, output):
+        self.output = output
+        super().__init__(address, StreamingHandler)
 
-picam2 = Picamera2()
-picam2.configure(picam2.create_video_configuration(main={"size": (640, 480)}))
-if "AfMode" in picam2.camera_controls:
-    picam2.set_controls({"AfMode": controls.AfModeEnum.Continuous})
-output = StreamingOutput()
-picam2.start_recording(JpegEncoder(), FileOutput(output))
 
-try:
+def run_motion(camera, stop):
+    detector = MotionDetector()
+    if stop.wait(2):
+        return
+
+    try:
+        while not stop.is_set():
+            job = camera.capture_array("lores", wait=False)
+            frame = camera.wait(job, timeout=1)
+            sample = detector.update(frame, time.monotonic())
+            if sample is not None and sample.changed:
+                print(f"score={sample.score:.2f}% state={sample.state} transition", flush=True)
+            stop.wait(SAMPLE_INTERVAL)
+    except Exception:
+        if not stop.is_set():
+            logging.exception("Motion detection stopped")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Serve the Pi Camera as an MJPEG stream.")
+    parser.add_argument("--host", default="127.0.0.1", help="Local IPv4 address to bind (default: %(default)s)")
+    parser.add_argument("--motion", action="store_true", help="Detect motion alongside the MJPEG stream")
+    args = parser.parse_args()
+
     address = (args.host, 8000)
-    server = StreamingServer(address, StreamingHandler)
-    print(f"Streaming on http://{address[0]}:{address[1]}/stream.mjpg", flush=True)
-    server.serve_forever()
-finally:
-    picam2.stop_recording()
+    output = StreamingOutput()
+    stop = Event()
+    worker = None
+    with StreamingServer(address, output) as httpd, Picamera2() as camera:
+        config = camera.create_video_configuration(
+            main={"size": (640, 480)},
+            lores={"size": FRAME_SIZE, "format": "YUV420"} if args.motion else None,
+        )
+        camera.configure(config)
+        if "AfMode" in camera.camera_controls:
+            camera.set_controls({"AfMode": controls.AfModeEnum.Continuous})
+        camera.start_recording(JpegEncoder(), FileOutput(output))
+        try:
+            if args.motion:
+                worker = Thread(target=run_motion, args=(camera, stop), name="motion-detection")
+                worker.start()
+            print(f"Streaming on http://{address[0]}:{address[1]}/stream.mjpg", flush=True)
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
+            if worker is not None and worker.is_alive():
+                worker.join()
+            camera.stop_recording()
+
+
+if __name__ == "__main__":
+    main()

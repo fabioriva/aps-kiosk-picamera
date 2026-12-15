@@ -57,6 +57,7 @@ pm2 start ecosystem.config.cjs
 pm2 status aps-kiosk-picamera
 ```
 
+PM2 avvia insieme lo streaming e il rilevamento del movimento con `--motion`.
 Apri `http://127.0.0.1:8000/` in Chromium sulla Pi e verifica il video.
 PM2 indirizza stdout e stderr del servizio camera a `/dev/null` per
 evitare le scritture dei log sulla microSD. Se il processo è già registrato
@@ -86,6 +87,20 @@ in percentuale e il tempo di quiete in secondi.
 
 Termina con `Ctrl+C` e riavvia lo streaming con
 `pm2 restart aps-kiosk-picamera`.
+
+### Streaming e movimento insieme
+
+Con il servizio PM2 della camera fermo, avvia:
+
+```sh
+/usr/bin/python3 mjpeg_server.py --motion
+```
+
+Apri l'anteprima su `http://127.0.0.1:8000/` e verifica che il video
+continui mentre il terminale mostra le transizioni `motion` e `idle`.
+Chiudi l'anteprima e ripeti il movimento per verificare che il rilevatore
+continui a funzionare. Per la prova dal laptop puoi combinare `--motion`
+e `--host`.
 
 ## Dipendenze Python aggiuntive
 
