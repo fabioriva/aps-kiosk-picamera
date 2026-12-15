@@ -2,24 +2,67 @@
 
 import argparse
 import time
+from dataclasses import dataclass
 
 import numpy as np
-from libcamera import controls
-from picamera2 import Picamera2
 
 FRAME_SIZE = (320, 240)
+DEFAULT_ROI = (64, 48, 192, 144)
+DEFAULT_THRESHOLD = 3.0
+DEFAULT_QUIET_SECONDS = 3
 SAMPLE_INTERVAL = 0.2
 PIXEL_DELTA = 20
 CONFIRM_SAMPLES = 2
 
 
+@dataclass(frozen=True)
+class MotionSample:
+    score: float
+    state: str
+    changed: bool
+
+
+class MotionDetector:
+    def __init__(self, roi=DEFAULT_ROI, threshold=DEFAULT_THRESHOLD, quiet_seconds=DEFAULT_QUIET_SECONDS):
+        x, y, width, height = roi
+        self.region = np.s_[y:y + height, x:x + width]
+        self.threshold = threshold
+        self.quiet_seconds = quiet_seconds
+        self.previous = None
+        self.moving = False
+        self.consecutive_hits = 0
+        self.last_hit = 0.0
+
+    def update(self, frame, now):
+        current = frame[self.region].astype(np.int16)
+        previous = self.previous
+        self.previous = current
+        if previous is None:
+            return None
+
+        delta = np.abs(current - previous)
+        score = 100 * np.count_nonzero(delta >= PIXEL_DELTA) / delta.size
+        if score >= self.threshold:
+            self.consecutive_hits += 1
+            self.last_hit = now
+        else:
+            self.consecutive_hits = 0
+
+        moving = self.consecutive_hits >= CONFIRM_SAMPLES or (
+            self.moving and now - self.last_hit < self.quiet_seconds
+        )
+        changed = moving != self.moving
+        self.moving = moving
+        return MotionSample(score, "motion" if moving else "idle", changed)
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="Measure motion with the Pi Camera.")
     parser.add_argument("--roi", type=int, nargs=4, metavar=("X", "Y", "WIDTH", "HEIGHT"),
-                        default=(64, 48, 192, 144), help="Region in pixels on the 320x240 image")
-    parser.add_argument("--threshold", type=float, default=3.0,
+                        default=DEFAULT_ROI, help="Region in pixels on the 320x240 image")
+    parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD,
                         help="Percentage of changed pixels to trigger motion (default: %(default)s)")
-    parser.add_argument("--quiet-seconds", type=int, default=3,
+    parser.add_argument("--quiet-seconds", type=int, default=DEFAULT_QUIET_SECONDS,
                         help="Seconds without motion before returning to idle (default: %(default)s)")
     args = parser.parse_args()
 
@@ -33,37 +76,21 @@ def parse_args():
     return args
 
 
-def detect(camera, roi, threshold, quiet_seconds):
-    x, y, width, height = roi
-    region = np.s_[y:y + height, x:x + width]
-    previous = camera.capture_array("lores")[region]
-    moving = False
-    consecutive_hits = 0
-    last_hit = 0.0
-
+def detect(camera, detector):
+    detector.update(camera.capture_array("lores"), time.monotonic())
     while True:
         time.sleep(SAMPLE_INTERVAL)
-        current = camera.capture_array("lores")[region]
-        delta = np.subtract(current, previous, dtype=np.int16)
-        score = 100 * np.count_nonzero(np.abs(delta) >= PIXEL_DELTA) / delta.size
-        previous = current
-
-        now = time.monotonic()
-        if score >= threshold:
-            consecutive_hits += 1
-            last_hit = now
-        else:
-            consecutive_hits = 0
-
-        next_moving = consecutive_hits >= CONFIRM_SAMPLES or (moving and now - last_hit < quiet_seconds)
-        state = "motion" if next_moving else "idle"
-        transition = " transition" if next_moving != moving else ""
-        print(f"score={score:.2f}% state={state}{transition}", flush=True)
-        moving = next_moving
+        sample = detector.update(camera.capture_array("lores"), time.monotonic())
+        transition = " transition" if sample.changed else ""
+        print(f"score={sample.score:.2f}% state={sample.state}{transition}", flush=True)
 
 
 def main():
     args = parse_args()
+    from libcamera import controls
+    from picamera2 import Picamera2
+
+    detector = MotionDetector(args.roi, args.threshold, args.quiet_seconds)
     try:
         with Picamera2() as camera:
             camera.configure(camera.create_video_configuration(
@@ -75,7 +102,7 @@ def main():
             camera.start()
             print(f"roi={tuple(args.roi)} threshold={args.threshold:g}% quiet={args.quiet_seconds}s", flush=True)
             time.sleep(2)
-            detect(camera, args.roi, args.threshold, args.quiet_seconds)
+            detect(camera, detector)
     except KeyboardInterrupt:
         pass
 
