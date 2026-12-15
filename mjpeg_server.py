@@ -6,11 +6,12 @@
 
 import argparse
 import io
+import json
 import logging
 import socketserver
 import time
 from http import server
-from threading import Condition, Event, Thread
+from threading import Condition, Event, Lock, Thread
 
 from libcamera import controls
 from picamera2 import Picamera2
@@ -18,6 +19,8 @@ from picamera2.encoders import JpegEncoder
 from picamera2.outputs import FileOutput
 
 from motion_detect import FRAME_SIZE, SAMPLE_INTERVAL, MotionDetector
+
+MOTION_MAX_AGE = 2
 
 PAGE = """\
 <html>
@@ -43,6 +46,26 @@ class StreamingOutput(io.BufferedIOBase):
             self.condition.notify_all()
 
 
+class MotionStatus:
+    def __init__(self):
+        self.lock = Lock()
+        self.latest = None
+
+    def update(self, sample, now):
+        with self.lock:
+            self.latest = (sample, now)
+
+    def snapshot(self):
+        with self.lock:
+            latest = self.latest
+        if latest is None:
+            return None
+        sample, timestamp = latest
+        if time.monotonic() - timestamp > MOTION_MAX_AGE:
+            return None
+        return {"state": sample.state, "score": round(sample.score, 2)}
+
+
 class StreamingHandler(server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
@@ -53,6 +76,15 @@ class StreamingHandler(server.BaseHTTPRequestHandler):
             content = PAGE.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html')
+            self.send_header('Content-Length', len(content))
+            self.end_headers()
+            self.wfile.write(content)
+        elif self.path == '/motion':
+            snapshot = self.server.motion.snapshot()
+            content = json.dumps(snapshot if snapshot is not None else {"state": "unavailable"}).encode("utf-8")
+            self.send_response(200 if snapshot is not None else 503)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', len(content))
             self.end_headers()
             self.wfile.write(content)
@@ -89,13 +121,13 @@ class StreamingServer(socketserver.ThreadingMixIn, server.HTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-
     def __init__(self, address, output):
         self.output = output
+        self.motion = MotionStatus()
         super().__init__(address, StreamingHandler)
 
 
-def run_motion(camera, stop):
+def run_motion(camera, stop, status):
     detector = MotionDetector()
     if stop.wait(2):
         return
@@ -104,9 +136,12 @@ def run_motion(camera, stop):
         while not stop.is_set():
             job = camera.capture_array("lores", wait=False)
             frame = camera.wait(job, timeout=1)
-            sample = detector.update(frame, time.monotonic())
-            if sample is not None and sample.changed:
-                print(f"score={sample.score:.2f}% state={sample.state} transition", flush=True)
+            now = time.monotonic()
+            sample = detector.update(frame, now)
+            if sample is not None:
+                status.update(sample, now)
+                if sample.changed:
+                    print(f"score={sample.score:.2f}% state={sample.state} transition", flush=True)
             stop.wait(SAMPLE_INTERVAL)
     except Exception:
         if not stop.is_set():
@@ -134,7 +169,7 @@ def main():
         camera.start_recording(JpegEncoder(), FileOutput(output))
         try:
             if args.motion:
-                worker = Thread(target=run_motion, args=(camera, stop), name="motion-detection")
+                worker = Thread(target=run_motion, args=(camera, stop, httpd.motion), name="motion-detection")
                 worker.start()
             print(f"Streaming on http://{address[0]}:{address[1]}/stream.mjpg", flush=True)
             httpd.serve_forever()

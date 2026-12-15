@@ -102,6 +102,20 @@ Chiudi l'anteprima e ripeti il movimento per verificare che il rilevatore
 continui a funzionare. Per la prova dal laptop puoi combinare `--motion`
 e `--host`.
 
+### Stato del movimento via HTTP
+
+Con `aps-kiosk-picamera` attivo in PM2, interroga dalla Pi:
+
+```sh
+curl -i http://127.0.0.1:8000/motion
+```
+
+La risposta `200` contiene `state` (`idle` o `motion`) e `score`, la
+percentuale di pixel variati. Durante l'avvio, con il rilevatore disattivato
+o se l'ultimo campione risale a più di due secondi fa, la risposta è
+`503` con `{"state":"unavailable"}`. Ripeti la richiesta durante un
+movimento e dopo il ritorno alla quiete, con l'anteprima aperta e chiusa.
+
 ## Dipendenze Python aggiuntive
 
 Se in futuro servono dipendenze da PyPI, crea un ambiente con
