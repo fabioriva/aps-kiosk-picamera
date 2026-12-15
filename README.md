@@ -58,9 +58,11 @@ pm2 status aps-kiosk-picamera
 ```
 
 Apri `http://127.0.0.1:8000/` in Chromium sulla Pi e verifica il video.
-Per consultare i log usa `pm2 logs aps-kiosk-picamera`. Dopo il collaudo
-esegui `pm2 save` per includere la camera nell'avvio automatico già
-configurato per il kiosk.
+PM2 indirizza stdout e stderr del servizio camera a `/dev/null` per
+evitare le scritture dei log sulla microSD. Se il processo è già registrato
+in PM2, ricrealo con `pm2 delete aps-kiosk-picamera` e
+`pm2 start ecosystem.config.cjs`. Dopo il collaudo esegui `pm2 save` per
+includere la camera nell'avvio automatico già configurato per il kiosk.
 
 ## Dipendenze Python aggiuntive
 
