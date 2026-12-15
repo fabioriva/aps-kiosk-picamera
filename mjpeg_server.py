@@ -1,9 +1,10 @@
 #!/usr/bin/python3
 
 # Mostly copied from https://picamera.readthedocs.io/en/release-1.13/recipes2.html
-# Run this script, then point a web browser at http:<this-ip-address>:8000
+# Run this script, then open http://127.0.0.1:8000 on the Raspberry Pi.
 # Note: needs simplejpeg to be installed (pip3 install simplejpeg).
 
+import argparse
 import io
 import logging
 import socketserver
@@ -84,15 +85,19 @@ class StreamingServer(socketserver.ThreadingMixIn, server.HTTPServer):
     daemon_threads = True
 
 
+parser = argparse.ArgumentParser(description="Serve the Pi Camera as an MJPEG stream.")
+parser.add_argument("--host", default="127.0.0.1", help="Local IPv4 address to bind (default: %(default)s)")
+args = parser.parse_args()
+
 picam2 = Picamera2()
 picam2.configure(picam2.create_video_configuration(main={"size": (640, 480)}))
 output = StreamingOutput()
 picam2.start_recording(JpegEncoder(), FileOutput(output))
 
 try:
-    address = ('', 8000)
+    address = (args.host, 8000)
     server = StreamingServer(address, StreamingHandler)
+    print(f"Streaming on http://{address[0]}:{address[1]}/stream.mjpg", flush=True)
     server.serve_forever()
-    print("Streaming on http://<raspberrypi-ip>:8000/stream.mjpg")
 finally:
     picam2.stop_recording()

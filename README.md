@@ -21,8 +21,32 @@ rpicam-hello --list-cameras
 rpicam-hello --nopreview --timeout 2000
 ```
 
-Prima di aggiungere il servizio a PM2, configura l'indirizzo di ascolto MJPEG
-su `127.0.0.1` e verifica il flusso in locale. Se in futuro servono dipendenze
-da PyPI, crea un ambiente con
+## Collaudo MJPEG sulla Pi
+
+Dalla cartella del repository sulla Pi, avvia il server come utente `admin`.
+
+```sh
+/usr/bin/python3 mjpeg_server.py
+```
+
+Apri `http://127.0.0.1:8000/` in Chromium sulla Pi e verifica che
+l'immagine si aggiorni. L'endpoint del flusso è
+`http://127.0.0.1:8000/stream.mjpg`. Chiudi la pagina e termina il server
+con `Ctrl+C` prima di passare alla configurazione PM2.
+
+### Collaudo dal laptop
+
+Sulla Pi, usa `hostname -I` per individuare l'IPv4 della rete a cui è
+collegato il laptop. Avvia il server indicando quell'indirizzo, per esempio:
+
+```sh
+/usr/bin/python3 mjpeg_server.py --host 192.168.20.201
+```
+
+Dal laptop apri `http://192.168.20.201:8000/`, sostituendo l'IP
+con quello della Pi. Il flusso è accessibile senza credenziali a chi
+raggiunge quella porta.
+
+Se in futuro servono dipendenze da PyPI, crea un ambiente con
 `/usr/bin/python3 -m venv --system-site-packages .venv` per riusare Picamera2
 e libcamera installati da APT.
