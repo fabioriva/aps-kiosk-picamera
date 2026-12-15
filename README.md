@@ -47,6 +47,23 @@ Dal laptop apri `http://192.168.20.201:8000/`, sostituendo l'IP
 con quello della Pi. Il flusso è accessibile senza credenziali a chi
 raggiunge quella porta.
 
+## Avvio su Raspberry Pi con PM2
+
+Come utente `admin`, dalla cartella di questo repository, termina prima
+l'eventuale server MJPEG avviato a mano e poi esegui:
+
+```sh
+pm2 start ecosystem.config.cjs
+pm2 status aps-kiosk-picamera
+```
+
+Apri `http://127.0.0.1:8000/` in Chromium sulla Pi e verifica il video.
+Per consultare i log usa `pm2 logs aps-kiosk-picamera`. Dopo il collaudo
+esegui `pm2 save` per includere la camera nell'avvio automatico già
+configurato per il kiosk.
+
+## Dipendenze Python aggiuntive
+
 Se in futuro servono dipendenze da PyPI, crea un ambiente con
 `/usr/bin/python3 -m venv --system-site-packages .venv` per riusare Picamera2
 e libcamera installati da APT.
