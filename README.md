@@ -64,6 +64,29 @@ in PM2, ricrealo con `pm2 delete aps-kiosk-picamera` e
 `pm2 start ecosystem.config.cjs`. Dopo il collaudo esegui `pm2 save` per
 includere la camera nell'avvio automatico già configurato per il kiosk.
 
+## Collaudo standalone del movimento
+
+Sulla Pi, ferma il servizio MJPEG prima di aprire la camera dal rilevatore.
+Esegui questi comandi come utente `admin`, dalla cartella del repository:
+
+```sh
+pm2 stop aps-kiosk-picamera
+/usr/bin/python3 motion_detect.py
+```
+
+Il terminale mostra la percentuale di pixel nella zona osservata che
+cambiano luminosità tra due fotogrammi. `transition` segnala il passaggio tra
+`idle` e `motion`. Prova un avvicinamento al touchscreen, un passaggio
+laterale e un cambio di luce, poi lascia la scena ferma per qualche minuto.
+
+Il rilevatore usa una zona centrale di 192×144 nella ripresa a 320×240.
+I valori iniziali sono `--roi 64 48 192 144 --threshold 3 --quiet-seconds 3`.
+Le coordinate partono dall'angolo superiore sinistro. La soglia è espressa
+in percentuale e il tempo di quiete in secondi.
+
+Termina con `Ctrl+C` e riavvia lo streaming con
+`pm2 restart aps-kiosk-picamera`.
+
 ## Dipendenze Python aggiuntive
 
 Se in futuro servono dipendenze da PyPI, crea un ambiente con
