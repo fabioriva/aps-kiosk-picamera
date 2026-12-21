@@ -78,8 +78,7 @@ class FaceIdentifier:
             return "unstable", None
         return None, unit_vector(np.mean(samples, axis=0))
 
-    def save_profile(self, user_id, vector):
-        profiles = {**self.profiles, user_id: vector}
+    def save_profiles(self, profiles):
         with tempfile.NamedTemporaryFile(mode="w", dir=self.store.parent, delete=False) as file:
             temporary_path = Path(file.name)
             try:
@@ -90,6 +89,19 @@ class FaceIdentifier:
             finally:
                 temporary_path.unlink(missing_ok=True)
         self.profiles = profiles
+
+    def remove(self, user_id):
+        if not self.lock.acquire(blocking=False):
+            return {"state": "busy"}
+        try:
+            if user_id not in self.profiles:
+                return {"state": "missing"}
+            profiles = self.profiles.copy()
+            del profiles[user_id]
+            self.save_profiles(profiles)
+            return {"state": "removed"}
+        finally:
+            self.lock.release()
 
     def run(self, user_id=None):
         if not self.lock.acquire(blocking=False):
@@ -106,7 +118,7 @@ class FaceIdentifier:
             if state:
                 return {"state": state}
             if user_id is not None:
-                self.save_profile(user_id, vector)
+                self.save_profiles({**self.profiles, user_id: vector})
                 return {"state": "enrolled"}
 
             scores = sorted(((float(profile @ vector), key)

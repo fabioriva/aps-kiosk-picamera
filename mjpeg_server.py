@@ -70,7 +70,7 @@ class MotionStatus:
 
 class StreamingHandler(server.BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path not in ('/face/recognize', '/face/enroll'):
+        if self.path not in ('/face/recognize', '/face/enroll', '/face/remove'):
             return self.send_error(404)
         if (self.headers.get('Host') != '127.0.0.1:8000'
                 or self.headers.get('X-APS-Face') != '1'):
@@ -87,7 +87,7 @@ class StreamingHandler(server.BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             return self.send_error(400)
         user_id = None
-        if self.path == '/face/enroll':
+        if self.path != '/face/recognize':
             user_id = payload.get('userId')
             if not isinstance(user_id, str) or not re.fullmatch(r'[0-9]{1,8}', user_id):
                 return self.send_error(400)
@@ -95,7 +95,10 @@ class StreamingHandler(server.BaseHTTPRequestHandler):
         outcome = {"state": "unavailable"}
         if self.server.faces is not None:
             try:
-                outcome = self.server.faces.run(user_id)
+                if self.path == '/face/remove':
+                    outcome = self.server.faces.remove(user_id)
+                else:
+                    outcome = self.server.faces.run(user_id)
             except Exception:
                 logging.exception("Face identification failed")
         content = json.dumps(outcome).encode("utf-8")

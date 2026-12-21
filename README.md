@@ -163,5 +163,7 @@ APS_FACE_DIR="$HOME/.local/share/aps-kiosk-face" pm2 restart ecosystem.config.cj
 Il servizio facciale usa la camera su `127.0.0.1`.
 
 Il registro `profiles.json` contiene i codici di prova e i vettori SFace.
-Per cancellare i profili di collaudo, ferma il processo, rimuovi il registro
-e riavvia. I fotogrammi facciali non vengono salvati nel registro.
+Per cancellare un profilo, usa **Rimuovi profilo** nel menu tecnico del kiosk.
+Il servizio aggiorna il registro su disco e in memoria subito dopo la conferma.
+Per azzerare il registro, ferma il processo, rimuovi il file e riavvia.
+I fotogrammi facciali non vengono salvati nel registro.
