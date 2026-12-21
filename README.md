@@ -50,9 +50,11 @@ raggiunge quella porta.
 ## Avvio su Raspberry Pi con PM2
 
 Come utente `admin`, dalla cartella di questo repository, termina prima
-l'eventuale server MJPEG avviato a mano e poi esegui:
+l'eventuale server MJPEG avviato a mano. PM2 usa il Python del venv locale.
+Se `.venv` manca, crealo con accesso ai pacchetti installati da APT.
 
 ```sh
+/usr/bin/python3 -m venv --system-site-packages .venv
 pm2 start ecosystem.config.cjs
 pm2 status aps-kiosk-picamera
 ```
@@ -151,10 +153,8 @@ Col processo PM2 della camera fermo, esegui dalla repo della camera:
 .venv/bin/python mjpeg_server.py --motion --face-dir "$HOME/.local/share/aps-kiosk-face"
 ```
 
-Se OpenCV compatibile è già disponibile con `/usr/bin/python3`, puoi usare
-quell'interprete. Per avviare sotto PM2 con il venv, imposta
-`interpreter: './.venv/bin/python'` nel file di configurazione locale e
-aggiorna l'ambiente da quella repo:
+PM2 usa già `./.venv/bin/python`. Per abilitare il riconoscimento facciale,
+passa la directory dei modelli dalla repo della camera:
 
 ```sh
 APS_FACE_DIR="$HOME/.local/share/aps-kiosk-face" pm2 restart ecosystem.config.cjs --only aps-kiosk-picamera --update-env
