@@ -121,3 +121,47 @@ movimento e dopo il ritorno alla quiete, con l'anteprima aperta e chiusa.
 Se in futuro servono dipendenze da PyPI, crea un ambiente con
 `/usr/bin/python3 -m venv --system-site-packages .venv` per riusare Picamera2
 e libcamera installati da APT.
+
+## Prototipo di riconoscimento facciale
+
+Attivalo solo sulla Pi del collaudo. Usa il flusso `lores` da 320×240 già
+disponibile e acquisisce al massimo tre fotogrammi per richiesta. Un solo
+tentativo alla volta occupa la CPU. I file dei modelli e il registro
+biometrico rimangono fuori da Git.
+
+Se l'OpenCV di sistema non supporta YuNet 2023, usa una wheel headless nel
+venv con accesso a Picamera2, libcamera e NumPy installati da APT.
+
+```sh
+sudo apt install python3-venv
+/usr/bin/python3 -m venv --system-site-packages .venv
+.venv/bin/python -m pip install --only-binary=:all: --no-deps opencv-python-headless==4.11.0.86
+
+face_dir="$HOME/.local/share/aps-kiosk-face"
+install -d -m 700 "$face_dir"
+cd "$face_dir"
+zoo=https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models
+curl -fLO "$zoo/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+curl -fLO "$zoo/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+```
+
+Col processo PM2 della camera fermo, esegui dalla repo della camera:
+
+```sh
+.venv/bin/python mjpeg_server.py --motion --face-dir "$HOME/.local/share/aps-kiosk-face"
+```
+
+Se OpenCV compatibile è già disponibile con `/usr/bin/python3`, puoi usare
+quell'interprete. Per avviare sotto PM2 con il venv, imposta
+`interpreter: './.venv/bin/python'` nel file di configurazione locale e
+aggiorna l'ambiente da quella repo:
+
+```sh
+APS_FACE_DIR="$HOME/.local/share/aps-kiosk-face" pm2 restart ecosystem.config.cjs --only aps-kiosk-picamera --update-env
+```
+
+Il servizio facciale usa la camera su `127.0.0.1`.
+
+Il registro `profiles.json` contiene i codici di prova e i vettori SFace.
+Per cancellare i profili di collaudo, ferma il processo, rimuovi il registro
+e riavvia. I fotogrammi facciali non vengono salvati nel registro.

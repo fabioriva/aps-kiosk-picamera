@@ -6,3 +6,4 @@
 
 # Temp
 tmp/
+__pycache__/

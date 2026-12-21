@@ -8,6 +8,8 @@ import argparse
 import io
 import json
 import logging
+import os
+import re
 import socketserver
 import time
 from http import server
@@ -67,6 +69,43 @@ class MotionStatus:
 
 
 class StreamingHandler(server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path not in ('/face/recognize', '/face/enroll'):
+            return self.send_error(404)
+        if (self.headers.get('Host') != '127.0.0.1:8000'
+                or self.headers.get('X-APS-Face') != '1'):
+            return self.send_error(403)
+
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 <= size <= 128:
+                return self.send_error(400)
+            self.connection.settimeout(2)
+            payload = json.loads(self.rfile.read(size)) if size else {}
+        except (ValueError, OSError):
+            return self.send_error(400)
+        if not isinstance(payload, dict):
+            return self.send_error(400)
+        user_id = None
+        if self.path == '/face/enroll':
+            user_id = payload.get('userId')
+            if not isinstance(user_id, str) or not re.fullmatch(r'[0-9]{1,8}', user_id):
+                return self.send_error(400)
+
+        outcome = {"state": "unavailable"}
+        if self.server.faces is not None:
+            try:
+                outcome = self.server.faces.run(user_id)
+            except Exception:
+                logging.exception("Face identification failed")
+        content = json.dumps(outcome).encode("utf-8")
+        self.send_response(503 if outcome["state"] == "unavailable" else 200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', len(content))
+        self.end_headers()
+        self.wfile.write(content)
+
     def do_GET(self):
         if self.path == '/':
             self.send_response(301)
@@ -124,6 +163,7 @@ class StreamingServer(socketserver.ThreadingMixIn, server.HTTPServer):
     def __init__(self, address, output):
         self.output = output
         self.motion = MotionStatus()
+        self.faces = None
         super().__init__(address, StreamingHandler)
 
 
@@ -152,7 +192,11 @@ def main():
     parser = argparse.ArgumentParser(description="Serve the Pi Camera as an MJPEG stream.")
     parser.add_argument("--host", default="127.0.0.1", help="Local IPv4 address to bind (default: %(default)s)")
     parser.add_argument("--motion", action="store_true", help="Detect motion alongside the MJPEG stream")
+    parser.add_argument("--face-dir", default=os.environ.get("APS_FACE_DIR"),
+                        help="Private directory with face models and profiles")
     args = parser.parse_args()
+    if args.face_dir and args.host != "127.0.0.1":
+        parser.error("--face-dir requires the loopback host 127.0.0.1")
 
     address = (args.host, 8000)
     output = StreamingOutput()
@@ -161,9 +205,16 @@ def main():
     with StreamingServer(address, output) as httpd, Picamera2() as camera:
         config = camera.create_video_configuration(
             main={"size": (640, 480)},
-            lores={"size": FRAME_SIZE, "format": "YUV420"} if args.motion else None,
+            lores={"size": FRAME_SIZE, "format": "YUV420"} if args.motion or args.face_dir else None,
         )
         camera.configure(config)
+        if args.face_dir:
+            try:
+                from face_id import FaceIdentifier
+
+                httpd.faces = FaceIdentifier(args.face_dir, camera)
+            except Exception:
+                logging.exception("Face identification is unavailable")
         if "AfMode" in camera.camera_controls:
             camera.set_controls({"AfMode": controls.AfModeEnum.Continuous})
         camera.start_recording(JpegEncoder(), FileOutput(output))
