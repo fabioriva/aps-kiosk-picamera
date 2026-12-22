@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 FACE_SIZE = (320, 240)
-FACE_WAIT_S = 1.5
+FACE_WAIT_S = 3.0
 SAMPLE_INTERVAL_S = 0.15
 MATCH_THRESHOLD = 0.50
 MATCH_MARGIN = 0.08
