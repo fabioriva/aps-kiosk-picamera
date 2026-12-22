@@ -10,8 +10,8 @@ sudo apt update
 sudo apt install --no-install-recommends python3-picamera2
 ```
 
-Esegui questi controlli con lo stesso utente che avvierà il servizio (sul
-kiosk attuale, `admin`). Il primo verifica le dipendenze, il secondo deve
+Esegui questi controlli con l’utente del sistema che avvierà il servizio.
+Il primo verifica le dipendenze, il secondo deve
 elencare il sensore `imx708` della Camera Module 3 e il terzo prova
 l'acquisizione per due secondi senza aprire finestre o salvare immagini.
 
@@ -23,7 +23,7 @@ rpicam-hello --nopreview --timeout 2000
 
 ## Collaudo MJPEG sulla Pi
 
-Dalla cartella del repository sulla Pi, avvia il server come utente `admin`.
+Dalla cartella del repository sulla Pi, avvia il server con l’utente del sistema.
 
 ```sh
 /usr/bin/python3 mjpeg_server.py
@@ -49,7 +49,7 @@ raggiunge quella porta.
 
 ## Avvio su Raspberry Pi con PM2
 
-Come utente `admin`, dalla cartella di questo repository, termina prima
+Con l’utente del sistema, dalla cartella di questo repository, termina
 l'eventuale server MJPEG avviato a mano. PM2 usa il Python del venv locale.
 Se `.venv` manca, crealo con accesso ai pacchetti installati da APT.
 
@@ -70,7 +70,7 @@ includere la camera nell'avvio automatico già configurato per il kiosk.
 ## Collaudo standalone del movimento
 
 Sulla Pi, ferma il servizio MJPEG prima di aprire la camera dal rilevatore.
-Esegui questi comandi come utente `admin`, dalla cartella del repository:
+Esegui questi comandi con l’utente del sistema, dalla cartella del repository.
 
 ```sh
 pm2 stop aps-kiosk-picamera
