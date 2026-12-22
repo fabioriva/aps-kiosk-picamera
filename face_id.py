@@ -37,6 +37,7 @@ class FaceIdentifier:
         self.camera = camera
         self.store = directory / "profiles.json"
         self.lock = Lock()
+        self.preview = (None, None)
         self.profiles = {}
         if self.store.exists():
             if self.store.stat().st_mode & 0o077:
@@ -54,7 +55,11 @@ class FaceIdentifier:
             str(directory / "face_recognition_sface_2021dec.onnx"), ""
         )
 
-    def capture(self, first_face_wait=0):
+    def preview_box(self, preview_id):
+        active_id, box = self.preview
+        return box if active_id == preview_id else None
+
+    def capture(self, first_face_wait=0, preview_id=None):
         samples = []
         deadline = time.monotonic() + first_face_wait
         while len(samples) < 3:
@@ -64,6 +69,14 @@ class FaceIdentifier:
             if (image.shape[1], image.shape[0]) != FACE_SIZE:
                 image = cv2.resize(image, FACE_SIZE)
             _, faces = self.detector.detect(image)
+            if preview_id:
+                box = None
+                if faces is not None and len(faces) == 1:
+                    x, y, width, height = map(float, faces[0][:4])
+                    frame_width, frame_height = FACE_SIZE
+                    box = (x / frame_width, y / frame_height,
+                           width / frame_width, height / frame_height)
+                self.preview = (preview_id, box)
             if faces is None or len(faces) == 0:
                 if samples or time.monotonic() + SAMPLE_INTERVAL_S >= deadline:
                     return "no_face", None
@@ -109,7 +122,7 @@ class FaceIdentifier:
         finally:
             self.lock.release()
 
-    def run(self, user_id=None):
+    def run(self, user_id=None, preview_id=None):
         if not self.lock.acquire(blocking=False):
             return {"state": "busy"}
         try:
@@ -120,7 +133,7 @@ class FaceIdentifier:
                     return {"state": "duplicate"}
                 if len(self.profiles) >= MAX_PROFILES:
                     return {"state": "full"}
-            state, vector = self.capture(FACE_WAIT_S if user_id is None else 0)
+            state, vector = self.capture(FACE_WAIT_S if user_id is None else 0, preview_id)
             if state:
                 return {"state": state}
             if user_id is not None:
@@ -134,4 +147,5 @@ class FaceIdentifier:
                 return {"state": "unknown"}
             return {"state": "matched", "userId": identity}
         finally:
+            self.preview = (None, None)
             self.lock.release()

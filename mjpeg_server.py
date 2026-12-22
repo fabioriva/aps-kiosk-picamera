@@ -69,11 +69,23 @@ class MotionStatus:
 
 
 class StreamingHandler(server.BaseHTTPRequestHandler):
+    def is_local_face_request(self):
+        return (self.headers.get('Host') == '127.0.0.1:8000'
+                and self.headers.get('X-APS-Face') == '1')
+
+    def send_json(self, content, status=200):
+        data = json.dumps(content).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', len(data))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self):
         if self.path not in ('/face/recognize', '/face/enroll', '/face/remove'):
             return self.send_error(404)
-        if (self.headers.get('Host') != '127.0.0.1:8000'
-                or self.headers.get('X-APS-Face') != '1'):
+        if not self.is_local_face_request():
             return self.send_error(403)
 
         try:
@@ -98,16 +110,11 @@ class StreamingHandler(server.BaseHTTPRequestHandler):
                 if self.path == '/face/remove':
                     outcome = self.server.faces.remove(user_id)
                 else:
-                    outcome = self.server.faces.run(user_id)
+                    preview_id = self.headers.get('X-APS-Face-Preview') if user_id is None else None
+                    outcome = self.server.faces.run(user_id, preview_id)
             except Exception:
                 logging.exception("Face identification failed")
-        content = json.dumps(outcome).encode("utf-8")
-        self.send_response(503 if outcome["state"] == "unavailable" else 200)
-        self.send_header('Content-Type', 'application/json')
-        self.send_header('Cache-Control', 'no-store')
-        self.send_header('Content-Length', len(content))
-        self.end_headers()
-        self.wfile.write(content)
+        self.send_json(outcome, 503 if outcome["state"] == "unavailable" else 200)
 
     def do_GET(self):
         if self.path == '/':
@@ -123,13 +130,14 @@ class StreamingHandler(server.BaseHTTPRequestHandler):
             self.wfile.write(content)
         elif self.path == '/motion':
             snapshot = self.server.motion.snapshot()
-            content = json.dumps(snapshot if snapshot is not None else {"state": "unavailable"}).encode("utf-8")
-            self.send_response(200 if snapshot is not None else 503)
-            self.send_header('Content-Type', 'application/json')
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Content-Length', len(content))
-            self.end_headers()
-            self.wfile.write(content)
+            self.send_json(snapshot if snapshot is not None else {"state": "unavailable"},
+                           200 if snapshot is not None else 503)
+        elif self.path == '/face/box':
+            preview_id = self.headers.get('X-APS-Face-Preview')
+            if not self.is_local_face_request() or not preview_id:
+                return self.send_error(403)
+            box = self.server.faces.preview_box(preview_id) if self.server.faces else None
+            self.send_json({"box": box})
         elif self.path == '/stream.mjpg':
             output = self.server.output
             self.send_response(200)
