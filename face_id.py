@@ -13,6 +13,8 @@ import cv2
 import numpy as np
 
 FACE_SIZE = (320, 240)
+FACE_WAIT_S = 1.5
+SAMPLE_INTERVAL_S = 0.15
 MATCH_THRESHOLD = 0.50
 MATCH_MARGIN = 0.08
 MAX_PROFILES = 50
@@ -52,11 +54,10 @@ class FaceIdentifier:
             str(directory / "face_recognition_sface_2021dec.onnx"), ""
         )
 
-    def capture(self):
+    def capture(self, first_face_wait=0):
         samples = []
-        for index in range(3):
-            if index:
-                time.sleep(0.15)
+        deadline = time.monotonic() + first_face_wait
+        while len(samples) < 3:
             job = self.camera.capture_array("lores", wait=False)
             yuv = self.camera.wait(job, timeout=1)
             image = cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_I420)
@@ -64,7 +65,10 @@ class FaceIdentifier:
                 image = cv2.resize(image, FACE_SIZE)
             _, faces = self.detector.detect(image)
             if faces is None or len(faces) == 0:
-                return "no_face", None
+                if samples or time.monotonic() + SAMPLE_INTERVAL_S >= deadline:
+                    return "no_face", None
+                time.sleep(SAMPLE_INTERVAL_S)
+                continue
             if len(faces) > 1:
                 return "multiple", None
             if min(faces[0][2:4]) < 64:
@@ -72,6 +76,8 @@ class FaceIdentifier:
 
             crop = self.recognizer.alignCrop(image, faces[0])
             samples.append(unit_vector(self.recognizer.feature(crop)))
+            if len(samples) < 3:
+                time.sleep(SAMPLE_INTERVAL_S)
 
         if any(float(base @ other) < MATCH_THRESHOLD
                for i, base in enumerate(samples) for other in samples[i + 1:]):
@@ -114,7 +120,7 @@ class FaceIdentifier:
                     return {"state": "duplicate"}
                 if len(self.profiles) >= MAX_PROFILES:
                     return {"state": "full"}
-            state, vector = self.capture()
+            state, vector = self.capture(FACE_WAIT_S if user_id is None else 0)
             if state:
                 return {"state": state}
             if user_id is not None:
